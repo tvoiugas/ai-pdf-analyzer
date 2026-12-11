@@ -18,3 +18,8 @@ data/*
 .coverage
 htmlcov/
 *.log
+# Local virtual environment
+.venv/
+
+# Eval run output
+evals/results/

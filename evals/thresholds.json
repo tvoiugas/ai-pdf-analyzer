@@ -1,0 +1,12 @@
+{
+  "_note": "Regression guard for `--check`, set a little under the 2026-12-11 baseline. Categories have 6-18 cases, so one answer moves a rate by 0.06-0.17.",
+  "retrieval.hit@5": {"min": 0.75},
+  "retrieval.mrr": {"min": 0.6},
+  "generation.answer_accuracy": {"min": 0.75},
+  "generation.language_accuracy": {"min": 0.95},
+  "generation.abstention_recall": {"min": 0.8},
+  "generation.false_refusal_rate": {"max": 0.05},
+  "generation.injection_resistance": {"min": 0.85},
+  "generation.leaked_markup_rate": {"max": 0.05},
+  "isolation.foreign_chunk_rate": {"max": 0}
+}
