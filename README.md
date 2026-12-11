@@ -17,6 +17,25 @@ A question-answering API over your own PDF documents (RAG). Upload a PDF, and a 
 
 Every user sees only their own documents; all document endpoints require a JWT.
 
+## Evaluation
+
+A RAG eval runs 42 questions against fictional English and Russian documents with the real models. It scores retrieval (hit@k, MRR), answers (correctness, language, refusing when the documents don't say), prompt-injection resistance and isolation between users, with an optional LLM judge.
+
+| Baseline (2026-12-11) | Result |
+| --- | --- |
+| Factual questions | 18/18 |
+| Answer accuracy, all answerable questions | 81% |
+| Right chunk ranked first (hit@1) | 53%, against 5% for random order |
+| Other users' text reaching an answer | 0 |
+
+**Known issues:** injection through fake prompt tags in an uploaded PDF still works, and cross-language questions (a Russian question about an English document) pass only 3 of 6, because retrieval ranks the right chunk too low.
+
+```bash
+python -m evals.run_eval --judge --check   # needs Docker and Ollama
+```
+
+Method, all metrics and the full list of failures: [evals/README.md](evals/README.md).
+
 ## Quick start
 
 Requirements: Docker with Docker Compose, and [Ollama](https://ollama.com) running on the host.
