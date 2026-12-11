@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   postgres:
     # Pinned: iterative HNSW scans need pgvector >= 0.8.0, and the bare pg16 tag floats.
@@ -13,6 +11,12 @@ services:
       POSTGRES_DB: rag_db
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Lets the API wait until Postgres accepts connections, not just until its container starts.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U myuser -d rag_db"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   redis:
     image: redis:7-alpine
@@ -25,8 +29,10 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
     volumes:
       - .:/app
       - ./data:/app/data
@@ -39,8 +45,10 @@ services:
     build: .
     command: celery -A app.core.celery_app worker --loglevel=info -P solo
     depends_on:
-      - redis
-      - postgres
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
     volumes:
       - .:/app
       - ./data:/app/data

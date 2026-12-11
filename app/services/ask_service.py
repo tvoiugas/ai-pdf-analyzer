@@ -21,6 +21,9 @@ embeddings_model = OllamaEmbeddings(
 # mxbai-embed-large is trained to embed search queries with this instruction; stored passages get none.
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
+# How many chunks /ask sends to the LLM.
+RETRIEVAL_LIMIT = 15
+
 llm = ChatOllama(
     model="llama3.1",
     temperature=0,
@@ -83,39 +86,44 @@ def finalize_answer(raw_answer: str, question: str) -> str:
     return answer
 
 
+async def retrieve_chunks(
+    db: AsyncSession, question: str, user_id: int, document_id: Optional[int] = None, limit: int = RETRIEVAL_LIMIT
+) -> list[str]:
+    """The user's chunks closest to the question, best match first. Separate from generation so evals can score it."""
+    question_vector = await embeddings_model.aembed_query(QUERY_PREFIX + question)
+    vector_str = f"[{','.join(map(str, question_vector))}]"
+
+    query = """
+        SELECT dc.content
+        FROM document_chunks dc
+        JOIN documents d ON dc.document_id = d.id
+        WHERE d.user_id = :user_id
+    """
+    params = {"vector": vector_str, "user_id": user_id, "limit": limit}
+
+    if document_id:
+        query += " AND d.id = :doc_id "
+        params["doc_id"] = document_id
+
+    query += "ORDER BY embedding <=> :vector LIMIT :limit"
+
+    await db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+    result = await db.execute(text(query), params)
+    return [row[0] for row in result]
+
+
+async def generate_answer(question: str, chunks: list[str]) -> str:
+    if not chunks:
+        return NOT_FOUND_MESSAGES[answer_language(question)]
+    response = await llm.ainvoke(build_messages(question, chunks))
+    return finalize_answer(response.content, question)
+
+
 async def get_answer(db: AsyncSession, question: str, user_id: int, document_id: Optional[int] = None):
     try:
-        question_vector = await embeddings_model.aembed_query(QUERY_PREFIX + question)
-        vector_str = f"[{','.join(map(str, question_vector))}]"
-
-        query = """
-            SELECT dc.content 
-            FROM document_chunks dc
-            JOIN documents d ON dc.document_id = d.id
-            WHERE d.user_id = :user_id  
-        """
-        params = {"vector": vector_str, "user_id": user_id}
-
-        if document_id:
-            query += " AND d.id = :doc_id " 
-            params["doc_id"] = document_id
-
-        query += "ORDER BY embedding <=> :vector LIMIT 15"
-
-        # Without this, the HNSW scan stops after hnsw.ef_search (40) candidates and the user / document
-        # filter is applied afterwards, so a user with few chunks among many can get few or no results.
-        # SET LOCAL lasts only for this transaction, so it never leaks to other requests via the pool.
-        await db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-        result = await db.execute(text(query), params)
-        chunks = [row[0] for row in result]
-
-        if not chunks:
-            return NOT_FOUND_MESSAGES[answer_language(question)]
-
+        chunks = await retrieve_chunks(db, question, user_id, document_id)
         logger.info(f"Retrieved {len(chunks)} chunks. Generating answer...")
-
-        response = await llm.ainvoke(build_messages(question, chunks))
-        return finalize_answer(response.content, question)
+        return await generate_answer(question, chunks)
     except Exception as e:
         logger.error(f"Error in ask_service: {e}", exc_info=True)
         return "An error occurred while processing your request. Please try again later."
